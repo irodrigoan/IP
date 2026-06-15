@@ -1,25 +1,29 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import fastifyJwt from "@fastify/jwt";
-import { env } from "../env.js";
 
+// The gateway is responsible for authenticating the request (token validation
+// happens upstream). It forwards the resolved identity to us via headers:
+//   - x-user-id:      the authenticated user's id
+//   - x-user-actions: comma-separated list of actions the user is allowed to do
 export async function setupAuth(app: FastifyInstance) {
-  // Verify-only: tokens are issued by another service; we just validate them
-  // with the public key.
-  app.register(fastifyJwt, {
-    secret: {
-      public: Buffer.from(env.JWT_PUBLIC_KEY, "base64"),
-    },
-  });
-
   app.decorate(
     "authenticate",
     async (req: FastifyRequest, reply: FastifyReply) => {
-      try {
-        const { sub } = await req.jwtVerify<{ sub: string }>();
-        req.user = { sub };
-      } catch {
+      const id = req.headers["x-user-id"];
+      const rawActions = req.headers["x-user-actions"];
+
+      if (typeof id !== "string" || id.length === 0) {
         return reply.status(401).send({ message: "Unauthorized" });
       }
+
+      const actions =
+        typeof rawActions === "string"
+          ? rawActions
+              .split(",")
+              .map((action) => action.trim())
+              .filter((action) => action.length > 0)
+          : [];
+
+      req.user = { id, actions };
     },
   );
 }
